@@ -37,6 +37,15 @@ function keepStep(q, step, before, ok, of) {
 
 // ---------- small helpers ----------
 
+// „condition && node“ gives false when there is nothing to show; the browser itself would print that word.
+function present(kids) {
+  return kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false);
+}
+
+function fill(node, ...kids) {
+  node.replaceChildren(...present(kids));
+}
+
 function h(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
@@ -48,7 +57,7 @@ function h(tag, props = {}, ...kids) {
       node[name] = value;
     }
   }
-  node.append(...kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false));
+  node.append(...present(kids));
   return node;
 }
 
@@ -68,10 +77,10 @@ function rich(text) {
 function ask(row, text, yes) {
   const before = [...row.childNodes];
   const no = button('არა', () => {
-    row.replaceChildren(...before);
+    fill(row, before);
     before[0].focus();
   });
-  row.replaceChildren(h('span', { class: 'question', role: 'alert' }, text), button('კი', yes), no);
+  fill(row, h('span', { class: 'question', role: 'alert' }, text), button('კი', yes), no);
   no.focus();
 }
 
@@ -241,7 +250,7 @@ function listStep(q) {
 
     function put(item) {
       got.add(item.id);
-      rows[group.items.indexOf(item)].replaceChildren(h('span', { class: 'right' }, item.name));
+      fill(rows[group.items.indexOf(item)], h('span', { class: 'right' }, item.name));
     }
 
     function check() {
@@ -265,11 +274,11 @@ function listStep(q) {
           right.push(r.item.name);
         }
       }
-      said.replaceChildren(
-        ...[right.length && h('span', { class: 'right' }, `სწორია: ${right.join(', ')}.`),
-          again.length && h('span', {}, `უკვე გაქვს: ${again.join(', ')}.`),
-          unknown.length && h('span', { class: 'missed' }, `ვერ ამოვიცანი: ${unknown.join(', ')}. სცადე სხვა სიტყვით.`),
-        ].filter(Boolean),
+      fill(
+        said,
+        right.length > 0 && h('span', { class: 'right' }, `სწორია: ${right.join(', ')}.`),
+        again.length > 0 && h('span', {}, `უკვე გაქვს: ${again.join(', ')}.`),
+        unknown.length > 0 && h('span', { class: 'missed' }, `ვერ ამოვიცანი: ${unknown.join(', ')}. სცადე სხვა სიტყვით.`),
       );
       input.value = '';
       input.focus();
@@ -294,7 +303,7 @@ function listStep(q) {
         },
       });
       const label = h('label', { class: 'missed' }, tick, item.name);
-      rows[i].replaceChildren(label);
+      fill(rows[i], label);
     }
 
     function close() {
@@ -372,7 +381,8 @@ function sayStep(q) {
       );
       box.querySelector('.row button').focus({ preventScroll: true });
     }, 'main');
-    box.replaceChildren(
+    fill(
+      box,
       h('p', { class: 'note' }, `${group.title}. ${again ? 'ეს ვერ გაიხსენე, სცადე ხელახლა.' : `${seen.size + 1} / ${all}`}`),
       head,
       task,
@@ -386,7 +396,7 @@ function sayStep(q) {
   function finish() {
     keepStep(q, 'say', before, all - missed.size, all);
     const head = h('p', { class: 'score', tabindex: '-1' }, `პირველივე ცდაზე იცოდი ${all}-დან ${all - missed.size}.`);
-    box.replaceChildren(head, h('p', { class: 'row' },
+    fill(box, head, h('p', { class: 'row' },
       link('ახლა იცანი მაგალითი', `#/${q.n}/example`, 'button main'),
       button('თავიდან', () => box.replaceWith(sayStep(q)))));
     head.focus();
@@ -439,14 +449,15 @@ function quiz(pick, named) {
           c.b.append(h('span', { class: 'tag' }, 'შენი პასუხი'));
         }
       }
-      said.replaceChildren(h('p', {}, h('strong', {}, right ? 'სწორია. ' : `არა, ეს არის: ${item.name}. `), rich(item.text)));
+      fill(said, h('p', {}, h('strong', {}, right ? 'სწორია. ' : `არა, ეს არის: ${item.name}. `), rich(item.text)));
       const next = button('შემდეგი', () => (queue.length ? show(true) : finish()), 'main');
       box.append(next);
       next.focus({ preventScroll: true });
       next.scrollIntoView({ block: 'nearest' });
     }
 
-    box.replaceChildren(
+    fill(
+      box,
       h('p', { class: 'note' }, seen.has(item.id) ? 'ეს შეგეშალა, სცადე ხელახლა.' : `${seen.size + 1} / ${all}`),
       head,
       h('p', { class: 'note' }, named ? `${q.n}. ${q.short}, ${group.title}` : group.title),
@@ -461,7 +472,8 @@ function quiz(pick, named) {
 
   function finish() {
     const head = h('p', { class: 'score', tabindex: '-1' }, `პირველივე ცდაზე სწორია ${all}-დან ${all - missed.size}.`);
-    box.replaceChildren(
+    fill(
+      box,
       head,
       missed.size > 0 && h('ul', {}, [...missed.values()].map(({ q, item }) => h('li', {},
         link(`${q.n}. ${q.short}`, `#/${q.n}/read`, ''), `: ${item.name}`))),
@@ -614,11 +626,11 @@ function view() {
 }
 
 function go() {
-  main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+  fill(main, view());
   window.scrollTo(0, 0);
   main.querySelector('h1').focus({ preventScroll: true });
 }
 
 save();
-main.replaceChildren(...view().flat(Infinity).filter(Boolean));
+fill(main, view());
 window.addEventListener('hashchange', go);

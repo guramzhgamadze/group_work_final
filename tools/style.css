@@ -344,7 +344,8 @@ textarea {
   border-radius: 0.5rem;
   background: var(--paper);
 }
-.card h2 {
+.card h2,
+.card .score {
   margin-top: 0;
 }
 .card .row {

@@ -1,6 +1,7 @@
-// Usage: node ui_test.mjs <routes|play|frame> [width...]
+// Usage: node ui_test.mjs <routes|play|all|frame> [width...]
 //   routes  every page at the given widths: nothing too wide, buttons at least 44 px, labels and headings in order
 //   play    goes through every step like a reader, with real clicks and keys
+//   all     every step of all 15 questions to its end: without a mistake, then with nothing but mistakes
 //   frame   the page inside another page that allows scripts only
 // TRAINER=<address or file> tests that copy, for example the page online. Needs Node 22+ and Chrome (path in CHROME).
 import { spawn } from 'node:child_process';
@@ -104,6 +105,12 @@ const route = async (hash) => {
   await p.eval(`location.hash = ${JSON.stringify(hash)}`);
   await p.eval('new Promise((r) => setTimeout(r, 30))');
 };
+// Words of the program must never reach the reader.
+const clean = async (where) => {
+  const found = await p.eval(`(document.querySelector('main').innerText.match(/\\b(?:false|true|null|undefined|NaN)\\b|\\[object|\\$\\{/g) || []).join(' ')`);
+  check(!found, `${where}: „${found}“ on the page`);
+};
+
 // Like a reader: the mouse goes to the middle of the thing and presses there.
 const press = async (find) => {
   const [x, y] = await p.eval(`(() => {
@@ -158,6 +165,7 @@ if (part === 'routes') {
         };
       })()`);
       check(Object.values(names).every((x) => x === 0), `${w} ${r}: names ${JSON.stringify(names)}`);
+      await clean(`${w} ${r}`);
     }
     // The ticket after comparing, and a card after opening.
     await route('#/bileti');
@@ -314,6 +322,95 @@ if (part === 'play') {
   await route('#/2/say');
   await p.eval('history.back(); new Promise((r) => setTimeout(r, 100))');
   check((await text('.step[aria-current]'))[0] === 'ჩამოთვალე', 'Back returns to the list');
+}
+
+if (part === 'all') {
+  await p.size(900, 1000);
+  await p.goto(FILE);
+  await p.eval('localStorage.clear()');
+  await p.goto('about:blank');
+  await p.goto(FILE);
+  // Runs inside the page, so that hundreds of clicks take a second.
+  await p.eval(`window.T = {
+    data: JSON.parse(document.getElementById('data').textContent),
+    named: (label) => [...document.querySelectorAll('main button, main a')].find((n) => n.textContent.trim().startsWith(label)),
+    quiz(right) {
+      let asked = 0;
+      while (document.querySelector('.choice') && asked < 40) {
+        const shown = document.querySelector('blockquote p:last-child').textContent;
+        const item = T.data.flatMap((q) => q.groups).flatMap((g) => g.items).find((i) => i.alone === shown);
+        const choices = [...document.querySelectorAll('.choice')];
+        const again = document.querySelector('.card .note').textContent.includes('ხელახლა');
+        choices.find((c) => (c.textContent === item.name) === (right || again)).click();
+        T.named('შემდეგი').click();
+        asked += 1;
+      }
+      return asked;
+    },
+    say(right) {
+      let shown = 0;
+      while (T.named('შეადარე') && shown < 40) {
+        const again = document.querySelector('.card .note').textContent.includes('ხელახლა');
+        T.named('შეადარე').click();
+        T.named(right || again ? 'ვიცოდი' : 'კიდევ გავიმეორებ').click();
+        shown += 1;
+      }
+      return shown;
+    },
+    list(right) {
+      for (let next = true; next;) {
+        if (right) {
+          const input = document.querySelector('.add input');
+          const g = document.querySelectorAll('section').length - 1;
+          input.value = T.data.find((q) => String(q.n) === location.hash.split('/')[1]).groups[g].items.map((i) => i.name.replace(/[,;]/g, ' ')).join('; ');
+          T.named('დამატება').click();
+        } else {
+          T.named('მაჩვენე დარჩენილი').click();
+        }
+        next = T.named('შემდეგი: ');
+        if (next) {
+          next.click();
+        }
+      }
+    },
+  }; 1`);
+  const data = await p.eval('T.data.map((q) => ({ n: q.n, all: q.groups.flatMap((g) => g.items).length, quiz: q.groups.flatMap((g) => g.items).filter((i) => i.quiz).length }))');
+  for (const right of [true, false]) {
+    for (const q of data) {
+      const where = `${q.n}, ${right ? 'all right' : 'all wrong'}`;
+      const good = (n) => (right ? n : 0);
+      await route(`#/${q.n}/list`);
+      await p.eval(`T.list(${right})`);
+      check((await text('.score'))[0] === `ჩამოთვალე ${q.all}-დან ${good(q.all)}.`, `${where}: list ${await text('.score')}`);
+      await clean(`${where}, list`);
+      await route(`#/${q.n}/say`);
+      check((await p.eval(`T.say(${right})`)) === q.all * (right ? 1 : 2), `${where}: cards`);
+      check((await text('.score'))[0] === `პირველივე ცდაზე იცოდი ${q.all}-დან ${good(q.all)}.`, `${where}: say ${await text('.score')}`);
+      await clean(`${where}, say`);
+      await route(`#/${q.n}/example`);
+      check((await p.eval(`T.quiz(${right})`)) === q.quiz * (right ? 1 : 2), `${where}: examples`);
+      check((await text('.score'))[0] === `პირველივე ცდაზე სწორია ${q.quiz}-დან ${good(q.quiz)}.`, `${where}: example ${await text('.score')}`);
+      check((await text('.card li')).length === q.quiz - good(q.quiz), `${where}: the list of mistakes`);
+      await clean(`${where}, example`);
+      await click('თავიდან');
+      check((await text('.card .note'))[0] === `1 / ${q.quiz}`, `${where}: starts again`);
+    }
+    await route('#/magalitebi');
+    await p.eval(`T.quiz(${right})`);
+    check((await text('.score'))[0] === `პირველივე ცდაზე სწორია 10-დან ${right ? 10 : 0}.`, 'ten mixed examples');
+    await clean('mixed examples');
+    await route('#/');
+    await clean('start page');
+    // A ticket with every point marked is kept without a question.
+    await route('#/bileti');
+    await click('შეადარე');
+    await clean('ticket');
+    await p.eval(`document.querySelectorAll('fieldset').forEach((f) => f.querySelectorAll('input')[${right ? 2 : 0}].click())`);
+    await click('შეინახე შედეგი');
+    await wait(60);
+    check((await text('ul li'))[0].endsWith(right ? ' 30 / 30' : ' 0 / 30'), `ticket ${await text('ul li')}`);
+    await clean('start page after a ticket');
+  }
 }
 
 if (part === 'frame') {

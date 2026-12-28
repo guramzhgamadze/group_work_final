@@ -35,6 +35,7 @@ node build.js                      # page.html + style.css + data.json + logic.j
 node check.js                      # პუნქტების ცნობა, მაგალითების ვარიანტები, ბილეთები, თარიღები, თვითონ გვერდი
 node check.js --plant              # იგივე ჩადებული შეცდომებით: ყოველი უნდა დაიჭიროს
 node ui_test.mjs play              # ბრაუზერში გაივლის ყველა ნაბიჯს (საჭიროა Chrome)
+node ui_test.mjs all               # ყველა საკითხის ყველა ნაბიჯი ბოლომდე: უშეცდომოდ და მხოლოდ შეცდომებით
 node ui_test.mjs frame             # იგივე სხვა გვერდში ჩასმულ ფანჯარაში
 node ui_test.mjs routes 390 1280   # ყველა გვერდი მითითებულ სიგანეზე
 ```
